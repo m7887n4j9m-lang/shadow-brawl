@@ -1,0 +1,196 @@
+// Shadow Brawl API: оплата Telegram Stars + хранение игроков в Supabase.
+// Без внешних библиотек, нужен только Node.js 18+.
+const http = require('http');
+const crypto = require('crypto');
+
+const { BOT_TOKEN, SUPABASE_URL, SUPABASE_KEY, WEBHOOK_SECRET } = process.env;
+const PORT = process.env.PORT || 3000;
+const TEST_PRICE = process.env.TEST_PRICE === '1'; // 1 = все товары по 1 Star (для проверки)
+const PUBLIC_URL = process.env.RENDER_EXTERNAL_URL || process.env.PUBLIC_URL;
+
+for (const k of ['BOT_TOKEN', 'SUPABASE_URL', 'SUPABASE_KEY', 'WEBHOOK_SECRET']) {
+  if (!process.env[k]) console.error('НЕ ЗАДАНА переменная: ' + k);
+}
+
+// Каталог товаров (цены и выдача только здесь, на сервере)
+const ITEMS = {
+  pass:  { title: 'Brawl Pass: Тень', desc: '+20% кристаллов за бой и 200 кристаллов сразу', price: 150,
+           owned: p => p.pass, grant: p => ({ pass: true, gems: p.gems + 200 }) },
+  skin:  { title: 'Скин «Лорд Затмения»', desc: 'Эксклюзивный фиолетовый облик бойца', price: 99,
+           owned: p => p.owned.includes(4), grant: p => ({ owned: [...p.owned, 4] }) },
+  gems:  { title: 'Стартовый пак', desc: '350 кристаллов', price: 50,
+           owned: () => false, grant: p => ({ gems: p.gems + 350 }) },
+  boost: { title: 'Усилитель атаки', desc: '+15% к урону снарядов', price: 35,
+           owned: p => p.boost, grant: () => ({ boost: true }) }
+};
+
+// ---------- Supabase ----------
+function sbHeaders() {
+  const h = { apikey: SUPABASE_KEY, 'Content-Type': 'application/json' };
+  if (SUPABASE_KEY.startsWith('eyJ')) h.Authorization = 'Bearer ' + SUPABASE_KEY;
+  return h;
+}
+async function sb(path, opt = {}) {
+  const r = await fetch(SUPABASE_URL + '/rest/v1/' + path, { ...opt, headers: { ...sbHeaders(), ...(opt.headers || {}) } });
+  const t = await r.text();
+  if (!r.ok) { const e = new Error('Supabase ' + r.status + ': ' + t); e.status = r.status; throw e; }
+  return t ? JSON.parse(t) : null;
+}
+async function getPlayer(u) {
+  let rows = await sb(`players?id=eq.${u.id}&select=*`);
+  if (rows[0]) return rows[0];
+  rows = await sb('players', {
+    method: 'POST',
+    headers: { Prefer: 'return=representation,resolution=ignore-duplicates' },
+    body: JSON.stringify({ id: u.id, name: u.first_name || 'Player' })
+  });
+  if (rows && rows[0]) return rows[0];
+  return (await sb(`players?id=eq.${u.id}&select=*`))[0];
+}
+async function updatePlayer(id, patch) {
+  const rows = await sb(`players?id=eq.${id}`, {
+    method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify(patch)
+  });
+  return rows[0];
+}
+const view = p => ({ gems: p.gems, owned: p.owned, pass: p.pass, boost: p.boost, stars_spent: p.stars_spent });
+
+// ---------- Telegram ----------
+async function tg(method, body) {
+  const r = await fetch(`https://api.telegram.org/bot${BOT_TOKEN}/${method}`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body)
+  });
+  const j = await r.json();
+  if (!j.ok) throw new Error(method + ': ' + j.description);
+  return j.result;
+}
+
+// Проверка подписи initData (так мы знаем, что запрос пришёл из Telegram от реального игрока)
+function verify(initData) {
+  if (!initData || !BOT_TOKEN) return null;
+  const p = new URLSearchParams(initData);
+  const hash = p.get('hash');
+  if (!hash) return null;
+  p.delete('hash');
+  const str = [...p.entries()].sort(([a], [b]) => (a < b ? -1 : 1)).map(([k, v]) => k + '=' + v).join('\n');
+  const secret = crypto.createHmac('sha256', 'WebAppData').update(BOT_TOKEN).digest();
+  const calc = crypto.createHmac('sha256', secret).update(str).digest('hex');
+  const a = Buffer.from(calc), b = Buffer.from(hash);
+  if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return null;
+  if (Date.now() / 1000 - Number(p.get('auth_date') || 0) > 86400) return null;
+  try { return JSON.parse(p.get('user')); } catch { return null; }
+}
+
+// Выдача товара после успешной оплаты (один платёж = одна выдача)
+async function fulfill(uid, itemId, sp, from) {
+  const item = ITEMS[itemId];
+  if (!item) return;
+  try {
+    await sb('payments', { method: 'POST', body: JSON.stringify({
+      charge_id: sp.telegram_payment_charge_id, user_id: Number(uid), item_id: itemId, stars: sp.total_amount }) });
+  } catch (e) { if (e.status === 409) return; throw e; } // уже обработан
+  try {
+    const pl = await getPlayer({ id: Number(uid), first_name: from && from.first_name });
+    await updatePlayer(uid, { ...item.grant(pl), stars_spent: (pl.stars_spent || 0) + sp.total_amount });
+    console.log('Выдано', itemId, 'игроку', uid);
+  } catch (e) {
+    await sb(`payments?charge_id=eq.${encodeURIComponent(sp.telegram_payment_charge_id)}`, { method: 'DELETE' }).catch(() => {});
+    throw e; // Telegram повторит запрос
+  }
+}
+
+async function handleUpdate(upd) {
+  if (upd.pre_checkout_query) {
+    const q = upd.pre_checkout_query;
+    let ok = false, msg = 'Товар недоступен';
+    try {
+      const [uid, itemId] = String(q.invoice_payload).split(':');
+      const item = ITEMS[itemId];
+      if (item && String(q.from.id) === uid && q.currency === 'XTR') {
+        const pl = await getPlayer(q.from);
+        if (!item.owned(pl)) ok = true; else msg = 'Этот товар уже куплен';
+      }
+    } catch (e) { console.error(e.message); }
+    await tg('answerPreCheckoutQuery', ok ? { pre_checkout_query_id: q.id, ok: true }
+      : { pre_checkout_query_id: q.id, ok: false, error_message: msg });
+  } else if (upd.message && upd.message.successful_payment) {
+    const sp = upd.message.successful_payment;
+    const [uid, itemId] = String(sp.invoice_payload).split(':');
+    await fulfill(uid, itemId, sp, upd.message.from);
+  }
+}
+
+// ---------- HTTP ----------
+const CORS = {
+  'Access-Control-Allow-Origin': '*',
+  'Access-Control-Allow-Methods': 'POST, GET, OPTIONS',
+  'Access-Control-Allow-Headers': 'Content-Type'
+};
+function send(res, code, obj) {
+  res.writeHead(code, { 'Content-Type': 'application/json', ...CORS });
+  res.end(JSON.stringify(obj));
+}
+function readBody(req) {
+  return new Promise((resolve, reject) => {
+    let d = '';
+    req.on('data', c => { d += c; if (d.length > 100000) { reject(new Error('too big')); req.destroy(); } });
+    req.on('end', () => { try { resolve(d ? JSON.parse(d) : {}); } catch (e) { reject(e); } });
+  });
+}
+
+const server = http.createServer(async (req, res) => {
+  try {
+    if (req.method === 'OPTIONS') { res.writeHead(204, CORS); return res.end(); }
+    if (req.method === 'GET') return send(res, 200, { ok: true, service: 'shadow-brawl-api' });
+
+    const body = await readBody(req);
+
+    if (req.url === '/webhook') {
+      if (req.headers['x-telegram-bot-api-secret-token'] !== WEBHOOK_SECRET) return send(res, 403, { error: 'forbidden' });
+      await handleUpdate(body);
+      return send(res, 200, { ok: true });
+    }
+
+    const user = verify(body.initData);
+    if (!user) return send(res, 401, { error: 'Откройте игру через Telegram' });
+
+    if (req.url === '/api/profile') {
+      return send(res, 200, view(await getPlayer(user)));
+    }
+
+    if (req.url === '/api/invoice') {
+      const item = ITEMS[body.itemId];
+      if (!item) return send(res, 400, { error: 'Нет такого товара' });
+      const pl = await getPlayer(user);
+      if (item.owned(pl)) return send(res, 409, { error: 'Уже куплено' });
+      const url = await tg('createInvoiceLink', {
+        title: item.title, description: item.desc, payload: `${user.id}:${body.itemId}`,
+        currency: 'XTR', prices: [{ label: item.title, amount: TEST_PRICE ? 1 : item.price }]
+      });
+      return send(res, 200, { invoiceUrl: url });
+    }
+
+    if (req.url === '/api/reward') {
+      const pl = await getPlayer(user);
+      const last = pl.last_reward ? new Date(pl.last_reward).getTime() : 0;
+      if (Date.now() - last < 20000) return send(res, 200, view(pl)); // не чаще раза в 20 секунд
+      const add = Math.min(100, Math.max(0, Math.floor(Number(body.gems) || 0)));
+      const upd = await updatePlayer(user.id, { gems: pl.gems + add, last_reward: new Date().toISOString() });
+      return send(res, 200, view(upd));
+    }
+
+    send(res, 404, { error: 'not found' });
+  } catch (e) {
+    console.error(e.message);
+    send(res, 500, { error: 'Ошибка сервера' });
+  }
+});
+
+server.listen(PORT, () => {
+  console.log('Сервер запущен на порту', PORT);
+  if (PUBLIC_URL && BOT_TOKEN) {
+    tg('setWebhook', { url: PUBLIC_URL + '/webhook', secret_token: WEBHOOK_SECRET, allowed_updates: ['message', 'pre_checkout_query'] })
+      .then(() => console.log('Webhook установлен:', PUBLIC_URL + '/webhook'))
+      .catch(e => console.error('Webhook не установлен:', e.message));
+  }
+});
