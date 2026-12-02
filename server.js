@@ -3,7 +3,11 @@
 const http = require('http');
 const crypto = require('crypto');
 
-const { BOT_TOKEN, SUPABASE_URL, SUPABASE_KEY, WEBHOOK_SECRET } = process.env;
+const clean = v => (v || '').trim().replace(/^["']|["']$/g, '');
+const BOT_TOKEN = clean(process.env.BOT_TOKEN).replace(/^bot/i, '');
+const SUPABASE_URL = clean(process.env.SUPABASE_URL).replace(/\/+$/, '');
+const SUPABASE_KEY = clean(process.env.SUPABASE_KEY);
+const WEBHOOK_SECRET = clean(process.env.WEBHOOK_SECRET);
 const PORT = process.env.PORT || 3000;
 const TEST_PRICE = process.env.TEST_PRICE === '1'; // 1 = все товары по 1 Star (для проверки)
 const PUBLIC_URL = process.env.RENDER_EXTERNAL_URL || process.env.PUBLIC_URL;
@@ -188,6 +192,10 @@ const server = http.createServer(async (req, res) => {
 
 server.listen(PORT, () => {
   console.log('Сервер запущен на порту', PORT);
+  const okFormat = /^\d{6,12}:[A-Za-z0-9_-]{30,}$/.test(BOT_TOKEN);
+  console.log('ПРОВЕРКА BOT_TOKEN: длина ' + BOT_TOKEN.length + ', формат ' + (okFormat ? 'похож на токен' : 'НЕ ПОХОЖ на токен (должно быть: цифры:буквы)'));
+  if (BOT_TOKEN) tg('getMe', {}).then(me => console.log('Telegram принял токен, бот: @' + me.username))
+    .catch(e => console.error('Telegram НЕ принял токен:', e.message));
   if (PUBLIC_URL && BOT_TOKEN) {
     tg('setWebhook', { url: PUBLIC_URL + '/webhook', secret_token: WEBHOOK_SECRET, allowed_updates: ['message', 'pre_checkout_query'] })
       .then(() => console.log('Webhook установлен:', PUBLIC_URL + '/webhook'))
