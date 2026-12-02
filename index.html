@@ -146,6 +146,28 @@ b.innerHTML=`<div class="dot" style="background:radial-gradient(circle,${s.v} 15
 b.onclick=()=>{if(!own){toast('Скин закрыт — загляни в магазин ⭐');openShop();return}S.skin=i;save();renderSkins();preview()};el.appendChild(b)})}
 function preview(){const s=SKINS[S.skin];$('sn').textContent=s.n;$('st').textContent=s.t;const c=$('pc').getContext('2d');c.clearRect(0,0,120,120);drawBrawler(c,60,62,34,-.35,s)}
 
+/* ===== СЕРВЕР (оплата и профиль) ===== */
+const SERVER=!!(tg&&tg.initData);
+const API='https://shadow-brawl-api.onrender.com';
+async function api(path,body){
+const c=new AbortController();const t=setTimeout(()=>c.abort(),70000);
+try{const r=await fetch(API+path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...body,initData:tg.initData}),signal:c.signal});
+const j=await r.json();if(!r.ok)throw new Error(j.error||'Ошибка');return j}
+finally{clearTimeout(t)}}
+function applyProfile(p){if(!p)return;S.gems=p.gems;S.owned=p.owned;S.pass=p.pass;S.boost=p.boost;S.stars=p.stars_spent;
+if(!S.owned.includes(S.skin))S.skin=0;save();ui();renderSkins();preview();if($('shop').classList.contains('on'))renderShop()}
+async function loadProfile(){toast('Подключение к серверу…');
+try{applyProfile(await api('/api/profile',{}));toast('Профиль загружен')}catch(e){toast('Сервер не отвечает, попробуйте позже')}}
+async function buy(it){
+try{toast('Создаём счёт…');const before=S.gems;const r=await api('/api/invoice',{itemId:it.id});
+tg.openInvoice(r.invoiceUrl,async st=>{
+if(st==='paid'){toast('Оплата прошла, зачисляем…');
+for(let i=0;i<10;i++){await new Promise(x=>setTimeout(x,1500));try{applyProfile(await api('/api/profile',{}));if(it.has()||S.gems!==before)break}catch(e){}}
+if(it.id==='skin'&&S.owned.includes(4)){S.skin=4;save();renderSkins();preview()}
+hap('n','success');toast('Готово: '+it.t)}
+else if(st==='cancelled')toast('Оплата отменена');else toast('Ошибка оплаты: '+st)})
+}catch(e){toast(e.message||'Ошибка')}}
+
 const ITEMS=[
 {id:'pass',t:'Brawl Pass: Тень',d:'+20% кристаллов за бой и 200 💎 сразу.',p:150,i:'🎫',f:1,has:()=>S.pass,give:()=>{S.pass=true;S.gems+=200}},
 {id:'skin',t:'Скин «Лорд Затмения»',d:'Эксклюзивный фиолетовый облик.',p:99,i:'👾',has:()=>S.owned.includes(4),give:()=>{S.owned.push(4);S.skin=4}},
@@ -157,6 +179,7 @@ d.innerHTML=`<div><div class="i">${it.i}</div><b>${it.t}</b><br><small>${it.d}</
 if(!own)d.querySelector('button').onclick=()=>{
 /* ПРОДАКШЕН: запросить invoiceUrl у вашего сервера (createInvoiceLink, XTR), затем tg.openInvoice(url,status=>{...}); товар выдаёт сервер после successful_payment */
 const ok=()=>{it.give();S.stars+=it.p;save();ui();renderSkins();preview();renderShop();hap('n','success');toast('[Тест] Получено: '+it.t)};
+if(SERVER){buy(it);return}
 if(tg&&tg.showConfirm)tg.showConfirm('Тестовая покупка «'+it.t+'» за '+it.p+' Stars?',c=>{if(c)ok()});else ok()};
 g.appendChild(d)})}
 function openShop(){renderShop();$('shop').classList.add('on');backBtn(true)}
@@ -247,7 +270,7 @@ $('sup').classList.toggle('ready',P.sup>=1);
 if(!P.alive)finish(false,alive+1);else if(alive<=1)finish(true,1)}
 function finish(win,rank){if(over)return;over=true;run=false;closeGuard(false);hap('n',win?'success':'error');
 const base=win?40:Math.max(5,(7-rank)*5)+P.kills*5;const rw=Math.round(base*(S.pass?1.2:1));
-S.gems+=rw;S.games++;if(win)S.wins++;S.best=Math.max(S.best,P.kills);save();ui();
+S.gems+=rw;S.games++;if(win)S.wins++;S.best=Math.max(S.best,P.kills);if(SERVER)api('/api/reward',{gems:rw}).then(applyProfile).catch(()=>{});save();ui();
 $('et').textContent=win?'ПОБЕДА!':'ПОРАЖЕНИЕ';$('et').style.color=win?'#38bdf8':'#ef4444';
 $('es2').textContent=win?'Арена зачищена!':'Вас выбили с арены';
 $('er').textContent='#'+rank;$('ek').textContent=P.kills;$('ew').textContent='+'+rw+' 💎';
@@ -303,6 +326,7 @@ addEventListener('keydown',e=>{inp.keys[e.code]=true;if(!run)return;if(e.code===
 addEventListener('keyup',e=>{inp.keys[e.code]=false});
 
 renderSkins();preview();ui();
+if(SERVER)loadProfile();
 </script>
 </body>
 </html>
