@@ -57,7 +57,9 @@ async function updatePlayer(id, patch) {
   });
   return rows[0];
 }
-const view = p => ({ gems: p.gems, owned: p.owned, pass: p.pass, boost: p.boost, stars_spent: p.stars_spent });
+const lvl = xp => 1 + Math.floor(Math.sqrt((xp || 0) / 25));
+const MAP_COST = [0, 0, 100, 150, 200, 300, 400, 500, 650, 800];
+const view = p => ({ gems: p.gems, owned: p.owned, pass: p.pass, boost: p.boost, stars_spent: p.stars_spent, xp: p.xp || 0, maps: p.maps || [0, 1] });
 
 // ---------- Telegram ----------
 async function tg(method, body) {
@@ -124,6 +126,14 @@ async function handleUpdate(upd) {
   }
 }
 
+// ---------- Онлайн (в памяти) ----------
+const online = new Map();
+function onlineList() {
+  const now = Date.now();
+  for (const [k, x] of online) if (now - x.t > 45000) online.delete(k);
+  return [...online.values()].map(x => x.name);
+}
+
 // ---------- HTTP ----------
 const CORS = {
   'Access-Control-Allow-Origin': '*',
@@ -145,6 +155,12 @@ function readBody(req) {
 const server = http.createServer(async (req, res) => {
   try {
     if (req.method === 'OPTIONS') { res.writeHead(204, CORS); return res.end(); }
+    if (req.method === 'GET' && req.url === '/api/stats') {
+      const r = await fetch(SUPABASE_URL + '/rest/v1/players?select=id&limit=1', { headers: { ...sbHeaders(), Prefer: 'count=exact' } });
+      const total = Number((r.headers.get('content-range') || '').split('/')[1]) || 0;
+      const l = onlineList();
+      return send(res, 200, { players: total, online: l.length, names: l.slice(0, 8) });
+    }
     if (req.method === 'GET') return send(res, 200, { ok: true, service: 'shadow-brawl-api' });
 
     const body = await readBody(req);
@@ -157,6 +173,21 @@ const server = http.createServer(async (req, res) => {
 
     const user = verify(body.initData);
     if (!user) return send(res, 401, { error: 'Откройте игру через Telegram' });
+
+    if (req.url === '/api/ping') {
+      online.set(user.id, { name: user.first_name || 'Игрок', t: Date.now() });
+      const l = onlineList();
+      return send(res, 200, { online: l.length, names: l.slice(0, 8) });
+    }
+
+    if (req.url === '/api/unlock') {
+      const id = Number(body.mapId), cost = MAP_COST[id];
+      if (cost == null) return send(res, 400, { error: 'Нет такой карты' });
+      const pl = await getPlayer(user), maps = pl.maps || [0, 1];
+      if (maps.includes(id)) return send(res, 200, view(pl));
+      if (pl.gems < cost) return send(res, 402, { error: 'Не хватает кристаллов' });
+      return send(res, 200, view(await updatePlayer(user.id, { gems: pl.gems - cost, maps: [...maps, id] })));
+    }
 
     if (req.url === '/api/profile') {
       return send(res, 200, view(await getPlayer(user)));
@@ -179,8 +210,11 @@ const server = http.createServer(async (req, res) => {
       const last = pl.last_reward ? new Date(pl.last_reward).getTime() : 0;
       if (Date.now() - last < 20000) return send(res, 200, view(pl)); // не чаще раза в 20 секунд
       const add = Math.min(100, Math.max(0, Math.floor(Number(body.gems) || 0)));
-      const upd = await updatePlayer(user.id, { gems: pl.gems + add, last_reward: new Date().toISOString() });
-      return send(res, 200, view(upd));
+      const xpAdd = Math.min(150, Math.max(0, Math.floor(Number(body.xp) || 0)));
+      const xp1 = (pl.xp || 0) + xpAdd, l0 = lvl(pl.xp || 0), l1 = lvl(xp1);
+      let bonus = 0; for (let l = l0 + 1; l <= l1; l++) bonus += 20 + 5 * l;
+      const upd = await updatePlayer(user.id, { gems: pl.gems + add + bonus, xp: xp1, last_reward: new Date().toISOString() });
+      return send(res, 200, { ...view(upd), l0, l1, bonus });
     }
 
     send(res, 404, { error: 'not found' });
