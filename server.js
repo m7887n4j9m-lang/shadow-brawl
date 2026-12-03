@@ -18,14 +18,16 @@ for (const k of ['BOT_TOKEN', 'SUPABASE_URL', 'SUPABASE_KEY', 'WEBHOOK_SECRET'])
 
 // Каталог товаров (цены и выдача только здесь, на сервере)
 const ITEMS = {
-  pass:  { title: 'Brawl Pass: Тень', desc: '+20% кристаллов за бой и 200 кристаллов сразу', price: 150,
-           owned: p => p.pass, grant: p => ({ pass: true, gems: p.gems + 200 }) },
-  skin:  { title: 'Скин «Лорд Затмения»', desc: 'Эксклюзивный фиолетовый облик бойца', price: 99,
-           owned: p => p.owned.includes(4), grant: p => ({ owned: [...p.owned, 4] }) },
-  gems:  { title: 'Стартовый пак', desc: '350 кристаллов', price: 50,
-           owned: () => false, grant: p => ({ gems: p.gems + 350 }) },
-  boost: { title: 'Усилитель атаки', desc: '+15% к урону снарядов', price: 35,
-           owned: p => p.boost, grant: () => ({ boost: true }) }
+  boost: { title: 'Усилитель атаки', desc: '+15% к урону навсегда', price: 15, owned: p => p.boost, grant: () => ({ boost: true }) },
+  gems1: { title: 'Горсть кристаллов', desc: '150 кристаллов', price: 30, owned: () => false, grant: p => ({ gems: p.gems + 150 }) },
+  xp:    { title: 'Свиток опыта', desc: '+400 опыта', price: 45, owned: () => false,
+           grant: p => { const x = (p.xp || 0) + 400, a = 1 + Math.floor(Math.sqrt((p.xp || 0) / 25)), b = 1 + Math.floor(Math.sqrt(x / 25)); let g = 0; for (let l = a + 1; l <= b; l++) g += 20 + 5 * l; return { xp: x, gems: p.gems + g }; } },
+  armor: { title: 'Броня', desc: '+10% здоровья навсегда', price: 60, owned: p => p.owned.includes(101), grant: p => ({ owned: [...p.owned, 101] }) },
+  gems2: { title: 'Сундук кристаллов', desc: '500 кристаллов', price: 75, owned: () => false, grant: p => ({ gems: p.gems + 500 }) },
+  skin:  { title: 'Скин «Лорд Затмения»', desc: 'Эксклюзивный облик', price: 90, owned: p => p.owned.includes(4), grant: p => ({ owned: [...p.owned, 4] }) },
+  speed: { title: 'Сапоги ветра', desc: '+8% скорости навсегда', price: 105, owned: p => p.owned.includes(102), grant: p => ({ owned: [...p.owned, 102] }) },
+  pass:  { title: 'Brawl Pass: Тень', desc: '+20% кристаллов за бой и 200 кристаллов', price: 120, owned: p => p.pass, grant: p => ({ pass: true, gems: p.gems + 200 }) },
+  gems3: { title: 'Гора кристаллов', desc: '1500 кристаллов', price: 150, owned: () => false, grant: p => ({ gems: p.gems + 1500 }) }
 };
 
 // ---------- Supabase ----------

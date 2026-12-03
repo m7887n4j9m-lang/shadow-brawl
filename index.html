@@ -70,6 +70,11 @@ html,body{height:100%;overflow:hidden;overscroll-behavior:none}body{background:#
 .feat div{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:16px}
 .feat h3{font-size:15px;margin-bottom:6px}.feat p{font-size:13px;color:var(--muted);line-height:1.45}
 footer{text-align:center;color:#64748b;font-size:12px;padding:20px 16px 36px}
+#skins{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;overflow-y:auto;touch-action:pan-y;padding:4px}
+#skins .sk{flex-direction:column;gap:4px;width:auto;height:auto;flex:none;padding:10px 2px;transform:none}
+#skins .sk.sel{transform:none}
+#skins .dot{width:40px;height:40px}
+#maps{display:grid;grid-template-columns:1fr 1fr;gap:10px;overflow-y:auto;touch-action:pan-y}
 </style>
 </head>
 <body>
@@ -81,15 +86,16 @@ footer{text-align:center;color:#64748b;font-size:12px;padding:20px 16px 36px}
 <div class="ttl">SHADOW BRAWL</div>
 <div class="prev"><canvas id="pc" width="120" height="120"></canvas></div>
 <div><div class="sname" id="sn"></div><div class="stag" id="st"></div><div id="lvbox" style="width:190px;margin:6px auto 0;text-align:center;font-size:12px"><b id="lvt">Ур. 1</b><div style="height:6px;background:#1e293b;border-radius:4px;margin-top:3px"><div id="lvb" style="height:6px;width:0;background:linear-gradient(90deg,#3b82f6,#a855f7);border-radius:4px"></div></div></div></div>
-<div class="skins" id="skins"></div>
-<div class="skins" id="maps" style="flex-wrap:wrap;justify-content:center"></div>
 <div class="stats"><span>🟢 Онлайн: <b id="on">–</b></span><span>👥 Всего: <b id="pl">…</b></span></div><div class="stats" id="names" style="font-size:11px;text-align:center"></div>
 <div class="stats"><span>Игр: <b id="g">0</b></span><span>Побед: <b id="w">0</b></span><span>Рекорд фрагов: <b id="b">0</b></span></div>
 </div>
+<div style="display:flex;gap:10px"><button class="btn" id="openSkins" style="flex:1">🎭 Скины</button><button class="btn" id="openMaps" style="flex:1">🗺 Карты</button></div>
 <button class="btn" id="openShop">⭐ Магазин</button>
 <button class="btn main" id="play">В БОЙ</button>
 </div>
 
+<div id="skinsS" class="screen"><div class="shead"><h2>СКИНЫ 🎭</h2><button class="x" id="skinsBack">←</button></div><div id="skins"></div></div>
+<div id="mapsS" class="screen"><div class="shead"><h2>КАРТЫ 🗺</h2><span class="pill">💎 <b id="mg">0</b></span><button class="x" id="mapsBack">←</button></div><div id="maps"></div></div>
 <div id="battle" class="screen">
 <canvas id="cv"></canvas>
 <div class="hud"><div class="hp">👥 <span id="alive">6</span></div><div class="hp" id="bushHud" style="color:#a78bfa;display:none">👁️ В укрытии</div><div class="hp">💀 <span id="kills">0</span></div></div>
@@ -157,7 +163,7 @@ c.restore();c.restore()}
 function renderSkins(){const el=$('skins');el.innerHTML='';
 SKINS.forEach((s,i)=>{const b=document.createElement('button');const own=skinOpen(i);
 b.className='sk'+(i===S.skin?' sel':'')+(own?'':' lock');b.dataset.lv=SKINS[i].lv==null?'⭐':SKINS[i].lv;
-b.innerHTML=`<div class="dot" style="background:radial-gradient(circle,${s.v} 15%,${s.tr} 55%,${s.b} 100%)"></div>`;
+b.innerHTML=`<div class="dot" style="background:radial-gradient(circle,${s.v} 15%,${s.tr} 55%,${s.b} 100%)"></div><span style="font-size:9px;color:#94a3b8;text-align:center;line-height:1.1">${own?s.n:(s.lv==null?"⭐ Stars":"Ур. "+s.lv)}</span>`;
 b.onclick=()=>{if(!own){if(SKINS[i].lv==null){toast('Скин за Stars — в магазине ⭐');openShop()}else toast('Откроется на уровне '+SKINS[i].lv);return}S.skin=i;save();renderSkins();preview()};el.appendChild(b)})}
 function preview(){const s=SKINS[S.skin];$('sn').textContent=s.n;$('st').textContent=s.t;const c=$('pc').getContext('2d');c.clearRect(0,0,120,120);drawBrawler(c,60,62,34,-.35,s)}
 
@@ -190,11 +196,13 @@ const MD=[
 const MAPS=MD.map((d,i)=>({n:d[0],f:d[1],g:d[2],a:d[3],bf:d[4],bs:d[5],cost:MAP_COST[i],gen(){return this._c||(this._c=quad(d[6],d[7],d[8],d[9],d[10]))},w(){return this.gen().w},b(){return this.gen().b},
 s(){const n=C.BOTS+1,o=Math.random()*6.28,W=C.W,H=C.H;return Array.from({length:n},(_,k)=>[W/2+Math.cos(o+k/n*6.28)*W*.38,H/2+Math.sin(o+k/n*6.28)*H*.4])}}));
 let curMap=S.map||0,TH=MAPS[curMap];
-function renderMaps(){const el=$('maps');el.innerHTML='';MAPS.forEach((m,i)=>{const open=(S.maps||[0,1]).includes(i);const b=document.createElement('button');b.className='mp'+(i===curMap&&open?' sel':'');b.textContent=(open?'':'🔒 ')+m.n+(open?'':' · '+m.cost+'💎');
-b.onclick=async()=>{if(open){curMap=i;S.map=i;save();renderMaps();return}
+function renderMaps(){$('openMaps').textContent='🗺 '+MAPS[curMap].n;$('mg').textContent=S.gems;const el=$('maps');el.innerHTML='';
+MAPS.forEach((m,i)=>{const open=(S.maps||[0,1]).includes(i),d=document.createElement('div');d.className='card'+(i===curMap&&open?' f':'');d.style.borderColor=m.a;
+d.innerHTML=`<div><b>${m.n}</b><br><small>${open?'Открыта':'Закрыта · '+m.cost+' 💎'}</small></div><button class="buy">${i===curMap&&open?'✓ ВЫБРАНА':open?'ВЫБРАТЬ':'🔒 '+m.cost+' 💎'}</button>`;
+d.querySelector('button').onclick=async()=>{if(open){curMap=i;S.map=i;save();renderMaps();return}
 if(S.gems<m.cost){toast('Нужно '+m.cost+' 💎');return}
 if(SERVER){try{applyProfile(await api('/api/unlock',{mapId:i}));toast('Карта открыта!')}catch(e){toast(e.message)}}
-else{S.gems-=m.cost;S.maps.push(i);save();ui();renderMaps();toast('Карта открыта!')}};el.appendChild(b)})}
+else{S.gems-=m.cost;S.maps.push(i);save();ui();renderMaps();toast('Карта открыта!')}};el.appendChild(d)})}
 function previewLoop(){if($('lobby').classList.contains('on'))preview();requestAnimationFrame(previewLoop)}
 /* ===== СЕРВЕР (оплата и профиль) ===== */
 const SERVER=!!(tg&&tg.initData);
@@ -210,20 +218,25 @@ function loadStats(){fetch(API+'/api/stats').then(r=>r.json()).then(j=>{if(j&&j.
 async function loadProfile(){toast('Подключение к серверу…');
 try{applyProfile(await api('/api/profile',{}));toast('Профиль загружен');loadStats()}catch(e){toast('Сервер не отвечает, попробуйте позже')}}
 async function buy(it){
-try{toast('Создаём счёт…');const before=S.gems;const r=await api('/api/invoice',{itemId:it.id});
+try{toast('Создаём счёт…');const before=S.gems+(S.xp||0);const r=await api('/api/invoice',{itemId:it.id});
 tg.openInvoice(r.invoiceUrl,async st=>{
 if(st==='paid'){toast('Оплата прошла, зачисляем…');
-for(let i=0;i<10;i++){await new Promise(x=>setTimeout(x,1500));try{applyProfile(await api('/api/profile',{}));if(it.has()||S.gems!==before)break}catch(e){}}
+for(let i=0;i<10;i++){await new Promise(x=>setTimeout(x,1500));try{applyProfile(await api('/api/profile',{}));if(it.has()||S.gems+(S.xp||0)!==before)break}catch(e){}}
 if(it.id==='skin'&&S.owned.includes(4)){S.skin=4;save();renderSkins();preview()}
 hap('n','success');toast('Готово: '+it.t)}
 else if(st==='cancelled')toast('Оплата отменена');else toast('Ошибка оплаты: '+st)})
 }catch(e){toast(e.message||'Ошибка')}}
 
 const ITEMS=[
-{id:'pass',t:'Brawl Pass: Тень',d:'+20% кристаллов за бой и 200 💎 сразу.',p:150,i:'🎫',f:1,has:()=>S.pass,give:()=>{S.pass=true;S.gems+=200}},
-{id:'skin',t:'Скин «Лорд Затмения»',d:'Эксклюзивный фиолетовый облик.',p:99,i:'👾',has:()=>S.owned.includes(4),give:()=>{S.owned.push(4);S.skin=4}},
-{id:'gems',t:'Стартовый пак',d:'350 кристаллов.',p:50,i:'💎',has:()=>false,give:()=>{S.gems+=350}},
-{id:'boost',t:'Усилитель атаки',d:'+15% к урону снарядов.',p:35,i:'⚡',has:()=>S.boost,give:()=>{S.boost=true}}];
+{id:'boost',t:'Усилитель атаки',d:'+15% к урону навсегда',p:15,i:'⚡',has:()=>S.boost,give:()=>{S.boost=true}},
+{id:'gems1',t:'Горсть кристаллов',d:'150 💎',p:30,i:'💎',has:()=>false,give:()=>{S.gems+=150}},
+{id:'xp',t:'Свиток опыта',d:'+400 XP: быстрее к новым скинам',p:45,i:'📜',has:()=>false,give:()=>{const a=lvlOf(S.xp);S.xp=(S.xp||0)+400;const b=lvlOf(S.xp);for(let l=a+1;l<=b;l++)S.gems+=20+5*l}},
+{id:'armor',t:'Броня',d:'+10% здоровья навсегда',p:60,i:'🛡️',has:()=>S.owned.includes(101),give:()=>{S.owned.push(101)}},
+{id:'gems2',t:'Сундук кристаллов',d:'500 💎',p:75,i:'🧰',has:()=>false,give:()=>{S.gems+=500}},
+{id:'skin',t:'Скин «Лорд Затмения»',d:'Эксклюзив, только за Stars',p:90,i:'👾',has:()=>S.owned.includes(4),give:()=>{S.owned.push(4);S.skin=4}},
+{id:'speed',t:'Сапоги ветра',d:'+8% скорости навсегда',p:105,i:'👟',has:()=>S.owned.includes(102),give:()=>{S.owned.push(102)}},
+{id:'pass',t:'Brawl Pass: Тень',d:'+20% 💎 за бой и 200 💎 сразу',p:120,i:'🎫',f:1,has:()=>S.pass,give:()=>{S.pass=true;S.gems+=200}},
+{id:'gems3',t:'Гора кристаллов',d:'1500 💎',p:150,i:'🏔️',f:1,has:()=>false,give:()=>{S.gems+=1500}}];
 function renderShop(){const g=$('items');g.innerHTML='';
 ITEMS.forEach(it=>{const own=it.has();const d=document.createElement('div');d.className='card'+(it.f?' f':'');
 d.innerHTML=`<div><div class="i">${it.i}</div><b>${it.t}</b><br><small>${it.d}</small></div><button class="buy" ${own?'disabled':''}>${own?'✓ КУПЛЕНО':'⭐ '+it.p}</button>`;
@@ -236,12 +249,13 @@ g.appendChild(d)})}
 function openShop(){renderShop();$('shop').classList.add('on');backBtn(true)}
 $('openShop').onclick=openShop;$('closeShop').onclick=()=>{$('shop').classList.remove('on');backBtn(false)};
 
-function screen(id){document.querySelectorAll('.screen').forEach(s=>s.classList.remove('on'));$(id).classList.add('on');backBtn(id==='battle')}
+function screen(id){document.querySelectorAll('.screen').forEach(s=>s.classList.remove('on'));$(id).classList.add('on');backBtn(id!=='lobby')}
 $('play').onclick=start;
 $('again').onclick=start;
 $('back').onclick=()=>{$('end').classList.remove('on');ui();screen('lobby')};
 try{if(tg&&tg.BackButton)tg.BackButton.onClick(()=>{
 if($('shop').classList.contains('on')){$('closeShop').click();return}
+if($('skinsS').classList.contains('on')||$('mapsS').classList.contains('on')){screen('lobby');return}
 if(run){tg.showConfirm('Выйти из боя? Прогресс боя будет потерян.',ok=>{if(ok){run=false;over=true;closeGuard(false);screen('lobby')}})}
 else if($('end').classList.contains('on'))$('back').click()})}catch(e){}
 
@@ -258,13 +272,13 @@ $('end').classList.remove('on');screen('battle');fit();mapInit();closeGuard(true
 ents=[];bul=[];orbs=[];parts=[];texts=[];T=0;shake=0;over=false;cd0=3.4;if(!(S.maps||[0,1]).includes(curMap))curMap=0;$('feed').innerHTML='';
 const W=C.W,H=C.H;
 const sp=MAPS[curMap].s().map(p=>[p[0]+Math.random()*60-30,p[1]+Math.random()*60-30]);for(let i=sp.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[sp[i],sp[j]]=[sp[j],sp[i]]}
-P=fighter('p',PNAME,sp[0][0],sp[0][1],SKINS[S.skin],false);ents.push(P);
+P=fighter('p',PNAME,sp[0][0],sp[0][1],SKINS[S.skin],false);ents.push(P);if(S.owned.includes(101)){P.hp=P.max=Math.round(C.HP*1.1)}
 for(let i=0;i<C.BOTS;i++){const q=sp[(i+1)%sp.length];ents.push(fighter('b'+i,NAMES[i%NAMES.length],q[0],q[1],SKINS[(i+1)%SKINS.length],true))}
 ents.filter(e=>e.bot).forEach((e,i)=>{e.p=PERS[PK[(i+Math.floor(Math.random()*5))%5]];e.sg=Math.random()<.5?1:-1});
 [[W/2-150,H/2-300],[W/2+150,H/2+300],[250,H/2],[W-250,H/2]].forEach(o=>orbs.push({x:o[0],y:o[1]}));
 run=true;last=performance.now();requestAnimationFrame(loop)}
 function bushAt(x,y){for(const b of bushes)if(x>=b.x-10&&x<=b.x+b.w+10&&y>=b.y-10&&y<=b.y+b.h+10)return b.id;return null}
-function sees(o,t){if(o.id===t.id)return true;if(!t.alive)return false;if(t.bush===null||t.rev>0)return true;if(o.bush!==null&&o.bush===t.bush&&Math.hypot(o.x-t.x,o.y-t.y)<=140)return true;return Math.hypot(o.x-t.x,o.y-t.y)<=C.REVEAL}
+function sees(o,t){if(o.id===t.id)return true;if(!t.alive)return false;if(t.bush===null||t.rev>0)return true;return o.bush!==null&&o.bush===t.bush&&Math.hypot(o.x-t.x,o.y-t.y)<=60}
 function wallHit(x,y){if(x<0||x>C.W||y<0||y>C.H)return true;for(const w of walls)if(x>=w.x&&x<=w.x+w.w&&y>=w.y&&y<=w.y+w.h)return true;return false}
 function collide(e){e.x=Math.max(e.r,Math.min(C.W-e.r,e.x));e.y=Math.max(e.r,Math.min(C.H-e.r,e.y));
 for(const w of walls){const cx=Math.max(w.x,Math.min(e.x,w.x+w.w)),cy=Math.max(w.y,Math.min(e.y,w.y+w.h));const dx=e.x-cx,dy=e.y-cy,d2=dx*dx+dy*dy;
@@ -302,7 +316,7 @@ if(e.ammo<C.AMMO){e.rl+=dt;if(e.rl>=C.RELOAD){e.ammo++;e.rl=0}}
 if(e.rev>0)e.rev=Math.max(0,e.rev-dt);
 if(!e.bot){let mx=inp.mx,my=inp.my;const k=inp.keys;
 if(k.KeyW||k.ArrowUp)my--;if(k.KeyS||k.ArrowDown)my++;if(k.KeyA||k.ArrowLeft)mx--;if(k.KeyD||k.ArrowRight)mx++;
-const l=Math.hypot(mx,my);if(l>.05){const nx=mx/Math.max(1,l),ny=my/Math.max(1,l);e.x+=nx*C.SPD*dt;e.y+=ny*C.SPD*dt;e.a=Math.atan2(ny,nx)}}
+const l=Math.hypot(mx,my);if(l>.05){const nx=mx/Math.max(1,l),ny=my/Math.max(1,l);e.x+=nx*C.SPD*(S.owned.includes(102)?1.08:1)*dt;e.y+=ny*C.SPD*(S.owned.includes(102)?1.08:1)*dt;e.a=Math.atan2(ny,nx)}}
 else ai(e,dt);
 collide(e);e.bush=bushAt(e.x,e.y);
 if(Math.hypot(e.x-C.W/2,e.y-C.H/2)>g){hurt(e,C.GAS_DMG*dt,null);e.rev=0}
@@ -352,6 +366,7 @@ ctx.fillStyle=e.bot?'#ef4444':'#10b981';ctx.fillRect(bx,by,bw*Math.max(0,e.hp/e.
 if(!e.bot){const sw=(bw-4)/3,ay=by+9;for(let s=0;s<3;s++){const sx=bx+s*(sw+2);ctx.fillStyle='#1e293b';ctx.fillRect(sx,ay,sw,4);
 if(s<e.ammo){ctx.fillStyle='#a855f7';ctx.fillRect(sx,ay,sw,4)}else if(s===e.ammo){ctx.fillStyle='#60a5fa';ctx.fillRect(sx,ay,sw*e.rl/C.RELOAD,4)}}}
 ctx.restore()}
+for(const b of bushes){ctx.globalAlpha=.42;ctx.fillStyle=TH.a;ctx.beginPath();ctx.roundRect(b.x,b.y,b.w,b.h,14);ctx.fill();ctx.globalAlpha=1;ctx.strokeStyle=TH.bs;ctx.lineWidth=2;ctx.stroke()}
 for(const p of parts){ctx.globalAlpha=Math.max(0,p.l*2);ctx.fillStyle=p.c;ctx.fillRect(p.x-2,p.y-2,4,4)}ctx.globalAlpha=1;
 ctx.font='bold 13px sans-serif';ctx.textAlign='center';
 for(const t of texts){ctx.globalAlpha=Math.min(1,t.l*2);ctx.fillStyle=t.g?'#34d399':'#fff';ctx.fillText(t.v,t.x,t.y)}ctx.globalAlpha=1;
@@ -385,6 +400,8 @@ if(SERVER)loadProfile();
 loadStats();renderMaps();previewLoop();
 function ping(){if(SERVER)api('/api/ping',{}).then(j=>{$('on').textContent=j.online;$('names').textContent=j.names.join(' · ')}).catch(()=>{})}
 ping();setInterval(()=>{ping();if(!SERVER)loadStats()},20000);
+$('openSkins').onclick=()=>{renderSkins();screen('skinsS')};$('skinsBack').onclick=()=>screen('lobby');
+$('openMaps').onclick=()=>{renderMaps();screen('mapsS')};$('mapsBack').onclick=()=>screen('lobby');
 </script>
 </body>
 </html>
