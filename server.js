@@ -226,6 +226,17 @@ const server = http.createServer(async (req, res) => {
   }
 });
 
+try {
+  require('./rooms').attach(server, { auth: async m => {
+    const user = verify(m.initData); if (!user) return null;
+    const pl = await getPlayer(user), maps = pl.maps || [0, 1];
+    const map = Number(m.map);
+    return { uid: user.id, id: 'u' + user.id, name: String(user.first_name || 'Игрок').slice(0, 14),
+      skin: Math.max(0, Math.min(19, Math.floor(Number(m.skin)) || 0)), map: maps.includes(map) ? map : 0,
+      boost: !!pl.boost, speed: (pl.owned || []).includes(102), armor: (pl.owned || []).includes(101) };
+  } });
+} catch (e) { console.error('WebSocket не запущен:', e.message); }
+
 server.listen(PORT, () => {
   console.log('Сервер запущен на порту', PORT);
   const okFormat = /^\d{6,12}:[A-Za-z0-9_-]{30,}$/.test(BOT_TOKEN);
