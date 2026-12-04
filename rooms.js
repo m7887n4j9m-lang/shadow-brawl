@@ -25,6 +25,7 @@ function onClose(ws) {
 }
 async function onMsg(ws, raw, ctx) {
   let m; try { m = JSON.parse(raw); } catch (e) { return; }
+  if (m.t === 'p') { send(ws, { t: 'p', c: m.c }); return; }
   if (m.t === 'join' && !ws._p && !ws._j) {
     ws._j = true;
     try {
@@ -73,7 +74,7 @@ function step() {
     if (alive <= 1 || r.pl.every(p => p.ended || p.gone)) rooms.delete(r);
   }
 }
-setInterval(step, 33);
+setInterval(() => { const t0 = Date.now(); step(); const d = Date.now() - t0; if (d > 30) console.warn('Медленный тик сервера: ' + d + ' мс, комнат: ' + rooms.size); }, 33);
 function attach(server, ctx) {
   const { WebSocketServer } = require('ws');
   const wss = new WebSocketServer({ server, path: '/ws', maxPayload: 2048 });

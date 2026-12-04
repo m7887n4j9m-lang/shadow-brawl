@@ -9,7 +9,6 @@ const SUPABASE_URL = clean(process.env.SUPABASE_URL).replace(/\/+$/, '');
 const SUPABASE_KEY = clean(process.env.SUPABASE_KEY);
 const WEBHOOK_SECRET = clean(process.env.WEBHOOK_SECRET);
 const PORT = process.env.PORT || 3000;
-const TEST_PRICE = process.env.TEST_PRICE === '1'; // 1 = все товары по 1 Star (для проверки)
 const PUBLIC_URL = process.env.RENDER_EXTERNAL_URL || process.env.PUBLIC_URL;
 
 for (const k of ['BOT_TOKEN', 'SUPABASE_URL', 'SUPABASE_KEY', 'WEBHOOK_SECRET']) {
@@ -61,7 +60,7 @@ async function updatePlayer(id, patch) {
 }
 const lvl = xp => 1 + Math.floor(Math.sqrt((xp || 0) / 25));
 const MAP_COST = [0, 0, 100, 150, 200, 300, 400, 500, 650, 800];
-const view = p => ({ gems: p.gems, owned: p.owned, pass: p.pass, boost: p.boost, stars_spent: p.stars_spent, xp: p.xp || 0, maps: p.maps || [0, 1] });
+const view = p => ({ gems: p.gems, owned: p.owned, pass: p.pass, boost: p.boost, stars_spent: p.stars_spent, xp: p.xp || 0, maps: p.maps || [0, 1], prices: Object.fromEntries(Object.entries(ITEMS).map(([k, x]) => [k, x.price])) });
 
 // ---------- Telegram ----------
 async function tg(method, body) {
@@ -202,7 +201,7 @@ const server = http.createServer(async (req, res) => {
       if (item.owned(pl)) return send(res, 409, { error: 'Уже куплено' });
       const url = await tg('createInvoiceLink', {
         title: item.title, description: item.desc, payload: `${user.id}:${body.itemId}`,
-        currency: 'XTR', prices: [{ label: item.title, amount: TEST_PRICE ? 1 : item.price }]
+        currency: 'XTR', prices: [{ label: item.title, amount: item.price }]
       });
       return send(res, 200, { invoiceUrl: url });
     }

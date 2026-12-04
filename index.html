@@ -103,7 +103,7 @@ footer{text-align:center;color:#64748b;font-size:12px;padding:20px 16px 36px}
 <div id="battle" class="screen">
 <canvas id="cv"></canvas><div id="vig"></div><div id="gasw"></div>
 <div class="hud"><div class="hp">👥 <span id="alive">6</span></div><div class="hp" id="bushHud" style="color:#a78bfa;display:none">👁️ В укрытии</div><div class="hp">💀 <span id="kills">0</span></div></div>
-<div id="feed"></div>
+<div id="feed"></div><div id="png" style="position:absolute;top:calc(44px + var(--sat));left:10px;font-size:10px;color:#64748b;pointer-events:none"></div>
 <button class="act" id="sup">СУПЕР</button>
 <button class="act" id="fire">ОГОНЬ</button>
 <div id="end">
@@ -383,7 +383,7 @@ const mw=54,mh=Math.round(54*C.H/C.W),mx0=10,my0=ch-mh-10-SAB,sc=mw/C.W;
 ctx.save();ctx.globalAlpha=.85;ctx.fillStyle='#090a0f';ctx.fillRect(mx0,my0,mw,mh);ctx.strokeStyle='#3b82f6';ctx.lineWidth=1;ctx.strokeRect(mx0,my0,mw,mh);
 ctx.beginPath();ctx.arc(mx0+C.W/2*sc,my0+C.H/2*sc,gr*sc,0,7);ctx.strokeStyle='#f472b6';ctx.stroke();
 for(const e of ents){if(!e.alive||!sees(P,e))continue;ctx.fillStyle=e===P?'#38bdf8':'#ef4444';ctx.fillRect(mx0+e.x*sc-2,my0+e.y*sc-2,4,4)}ctx.restore()}
-function loop(n){if(!run){render();return}
+function loop(n){fpsTick(n);if(!run){render();return}
 const dt=Math.min(.05,(n-last)/1000);last=n;if(ONL)onlineStep(dt);else update(dt);render();gasFx();requestAnimationFrame(loop)}
 
 /* ввод */
@@ -417,6 +417,7 @@ let ok=false;const w=ws=new WebSocket(API.replace('http','ws')+'/ws');
 const fb=setTimeout(()=>{if(!ok){try{w.close()}catch(e){}}},70000);
 w.onopen=()=>{ok=true;clearTimeout(fb);wsSend({t:'join',initData:tg.initData,skin:S.skin,map:curMap});$('wsub').textContent='Ищем игроков…'};
 w.onmessage=ev=>{let m;try{m=JSON.parse(ev.data)}catch(e){return}
+if(m.t==='p'){$('png').textContent='📶 '+(Date.now()-m.c)+' мс';return}
 if(m.t==='wait'){$('wtxt').textContent=m.n+' / '+m.max;$('wsub').textContent='Старт через '+m.left+' с. Свободные места займут боты'}
 else if(m.t==='start')beginOnline(m);else if(m.t==='s')applySnap(m);
 else if(m.t==='end'){ONL=false;if(P)P.kills=m.kills;finish(m.win,m.rank);try{w.close()}catch(e){}}};
@@ -444,12 +445,24 @@ m.f.forEach(t=>feed(t));
 $('alive').textContent=m.al;$('kills').textContent=P.kills;$('sup').classList.toggle('ready',P.sup>=1);
 $('bushHud').style.display=(P.bush!==null&&P.rev<=0)?'block':'none'}
 function onlineStep(dt){T+=dt;if(cd0>0)cd0-=dt;const k=Math.min(1,dt*16);
-for(const e of ents)if(e.tx!=null){e.x+=(e.tx-e.x)*k;e.y+=(e.ty-e.y)*k}
+for(const e of ents)if(e.tx!=null){
+if(e===P&&P.alive&&cd0<=0){const I=curIn(),l=Math.hypot(I[0],I[1]);
+if(l>.05){const sp=C.SPD*(S.owned.includes(102)?1.08:1)*dt/Math.max(1,l);P.x+=I[0]*sp;P.y+=I[1]*sp;P.a=Math.atan2(I[1],I[0]);collide(P);
+if(Math.hypot(e.tx-P.x,e.ty-P.y)>110){P.x+=(e.tx-P.x)*.2;P.y+=(e.ty-P.y)*.2}}
+else{P.x+=(e.tx-P.x)*k;P.y+=(e.ty-P.y)*k}}
+else{e.x+=(e.tx-e.x)*k;e.y+=(e.ty-e.y)*k}}
 for(let i=texts.length-1;i>=0;i--){const t=texts[i];t.y-=30*dt;t.l-=dt;if(t.l<=0)texts.splice(i,1)}}
 setInterval(()=>{if(!ONL||!run)return;let mx=inp.mx,my=inp.my;const k=inp.keys;
 if(k.KeyW||k.ArrowUp)my--;if(k.KeyS||k.ArrowDown)my++;if(k.KeyA||k.ArrowLeft)mx--;if(k.KeyD||k.ArrowRight)mx++;
-const q=mx.toFixed(2)+','+my.toFixed(2);if(q!==lastIn){lastIn=q;wsSend({t:'in',mx:+mx.toFixed(2),my:+my.toFixed(2)})}},50);
+const q=mx.toFixed(2)+','+my.toFixed(2);if(q!==lastIn){lastIn=q;wsSend({t:'in',mx:+mx.toFixed(2),my:+my.toFixed(2)})}},30);
 $('wcancel').onclick=()=>{leaveOnline();screen('lobby')};
+
+function curIn(){let mx=inp.mx,my=inp.my;const k=inp.keys;if(k.KeyW||k.ArrowUp)my--;if(k.KeyS||k.ArrowDown)my++;if(k.KeyA||k.ArrowLeft)mx--;if(k.KeyD||k.ArrowRight)mx++;return[mx,my]}
+let fpsN=0,fpsT=0,NOBLUR=false;
+function fpsTick(n){fpsN++;if(!fpsT){fpsT=n;return}if(n-fpsT<2000)return;const f=fpsN*1000/(n-fpsT);fpsN=0;fpsT=n;
+if(f<38&&!NOBLUR&&run){NOBLUR=true;Object.defineProperty(ctx,'shadowBlur',{set(){},get(){return 0}});const v=$('vig');if(v)v.style.display='none'}}
+setInterval(()=>{if(ONL&&ws&&ws.readyState===1)wsSend({t:'p',c:Date.now()})},2000);
+{const o=applyProfile;applyProfile=function(p){if(p&&p.prices)ITEMS.forEach(it=>{if(p.prices[it.id])it.p=p.prices[it.id]});return o(p)}}
 </script>
 </body>
 </html>
